@@ -12,6 +12,16 @@ def _value(key: str) -> str:
     return "{{ value_json.%s }}" % key
 
 
+# Entities published by older versions: their discovery topics are emptied so
+# Home Assistant removes them. (component, object_id)
+OBSOLETE = [("sensor", "power_level")]
+
+
+def obsolete_topics(config: Config) -> list[str]:
+    prefix = config.mqtt.discovery_prefix
+    return [f"{prefix}/{component}/{config.device.id}/{object_id}/config" for component, object_id in OBSOLETE]
+
+
 def discovery_messages(config: Config, firmware: str | None = None) -> list[tuple[str, dict[str, Any]]]:
     """(topic, payload) for every entity of the stove."""
     base = config.mqtt.base_topic
@@ -94,24 +104,28 @@ def discovery_messages(config: Config, firmware: str | None = None) -> list[tupl
     switch("silent_mode", "Silent mode", "mdi:volume-off")
     switch("sound_effects", "Sound effects", "mdi:volume-high", "config")
 
-    def number(key: str, name: str, minimum: int, maximum: int, unit: str, icon: str) -> None:
-        add(
-            "number",
-            key,
-            {
-                "name": name,
-                "icon": icon,
-                "state_topic": state,
-                "value_template": _value(key),
-                "command_topic": f"{base}/set/{key}",
-                "min": minimum,
-                "max": maximum,
-                "step": 1,
-                "mode": "box",
-                "unit_of_measurement": unit,
-                "entity_category": "config",
-            },
-        )
+    def number(
+        key: str, name: str, minimum: int, maximum: int, unit: str | None, icon: str, category: str | None = "config"
+    ) -> None:
+        payload = {
+            "name": name,
+            "icon": icon,
+            "state_topic": state,
+            "value_template": _value(key),
+            "command_topic": f"{base}/set/{key}",
+            "min": minimum,
+            "max": maximum,
+            "step": 1,
+            "mode": "box" if category else "slider",
+        }
+        if unit:
+            payload["unit_of_measurement"] = unit
+        if category:
+            payload["entity_category"] = category
+        add("number", key, payload)
+
+    # In automatic mode the stove may change it itself.
+    number("power_level", "Power level", 1, 5, None, "mdi:fire-circle", category=None)
 
     # Stove database settings (see protocol.DATABASE_COMMANDS).
     number("eco_stop_hysteresis", "Eco restart hysteresis", 0, 5, "°C", "mdi:thermometer-chevron-down")
@@ -132,7 +146,6 @@ def discovery_messages(config: Config, firmware: str | None = None) -> list[tupl
         icon="mdi:alert",
         value_template="{{ value_json.error or 'OK' }}",
     )
-    sensor("power_level", "Power level", icon="mdi:fire-circle", entity_category="diagnostic")
     sensor("front_fan", "Front fan", icon="mdi:fan")
     sensor("ducted_fan_1", "Ducted fan 1", icon="mdi:fan", entity_category="diagnostic")
     sensor("ducted_fan_2", "Ducted fan 2", icon="mdi:fan", entity_category="diagnostic")

@@ -25,9 +25,10 @@ Un appareil avec :
 - un **thermostat** (climate) : température actuelle et cible, marche/arrêt,
   preset `eco`, activité (chauffe, allumage, en pause) ;
 - des **interrupteurs** : marche, mode éco, mode automatique, chrono, mode silence, sons ;
+- le **niveau de puissance** (1 à 5) ;
 - des **réglages** : hystérésis de redémarrage éco (°C sous la consigne qui rallument le poêle après un arrêt éco) et délai d'arrêt éco ;
 - des **capteurs** : températures ambiante, des fumées et de la carte mère, état,
-  erreur, niveau de puissance, ventilateurs, heures de fonctionnement, heures avant
+  erreur, ventilateurs, heures de fonctionnement, heures avant
   entretien, nombre d'allumages.
 
 La passerelle n'envoie que des commandes connues pour être sûres. Les commandes de
@@ -124,7 +125,7 @@ Avec `base_topic = "mcz_gateway"` (valeur par défaut) :
 | `target_temperature` | 5 à 40, pas de 0,5 |
 | `preset_mode` | `eco` / `none` |
 | `eco_mode`, `control_mode` (automatique), `chronostat`, `silent_mode`, `sound_effects`, `active_mode` | `ON` / `OFF` |
-| `power_level` | 1 à 5 |
+| `power_level` | 1 à 5 (en mode automatique, le poêle peut la changer lui-même) |
 | `eco_stop_hysteresis` | 0 à 5 (°C) |
 | `eco_stop_delay` | 1 à 30 (minutes) |
 | `front_fan`, `ducted_fan_1`, `ducted_fan_2` | 0 à 6 |

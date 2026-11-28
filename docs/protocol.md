@@ -67,8 +67,9 @@ temperature, in whole degrees. Durations are in seconds.
 | Frames with more than 60 fields | extra fields named `UnknownN` | kept as `field_N` and logged |
 | Websocket | reconnects every 6 minutes | one connection, reconnected when no info frame arrives for 3 polls |
 
-`power_level` (field 29) is 11 to 15 on the wire for power 1 to 5, and is written the
-same way (`C|WriteParametri|36|11..15`).
+`power_level` (field 29) reads 11 to 15 for power 1 to 5, but is written 1 to 5:
+`C|WriteParametri|36|3` sets power 3 and field 29 then reads `0d` (checked on a real
+stove, in manual and automatic mode; in automatic mode the stove may change it itself).
 
 ## Extra-parameters frame (`03`)
 
