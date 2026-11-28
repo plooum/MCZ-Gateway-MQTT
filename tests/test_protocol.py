@@ -1,6 +1,9 @@
 import pytest
 
-from mcz_gateway.protocol import decode_info, derive_mode, encode_command, STOVE_STATES
+from mcz_gateway.protocol import READ_REQUEST_RE, STOVE_STATES, decode_extra, decode_info, derive_mode, encode_command
+
+# Real extra-parameters frame: hysteresis 1 °C, eco stop delay 10 min in the MCZ app.
+EXTRA_FRAME = "03|03|02|01|0258|01|00|ff|ff|ff|ff|ff|ff|01|01|00|00|00|00|00|00|ff|ff|00"
 
 # Real info frame from an MCZ stove (2026-11-28, running at power 5, eco and auto on).
 FRAME = (
@@ -29,6 +32,24 @@ def test_decode_real_frame():
     assert data["ignitions"] == 3794
     assert data["total_operating_hours"] == pytest.approx(10523.1, abs=0.01)
     assert data["error"] is None
+    assert data["power_level"] == 5  # 0x0f = 15 on the wire
+
+
+def test_decode_extra_frame():
+    assert decode_extra(EXTRA_FRAME) == {
+        "air_recipe": 3,
+        "pellet_recipe": 2,
+        "room_input": 1,
+        "eco_stop_delay": 10,
+        "eco_stop_hysteresis": 1,
+    }
+
+
+def test_read_request_filter():
+    assert READ_REQUEST_RE.match("C|RecuperoParametriExtra|11")
+    assert READ_REQUEST_RE.match("C|RecuperoInfo")
+    assert not READ_REQUEST_RE.match("C|WriteBancaDati|294|1|01")
+    assert not READ_REQUEST_RE.match("C|RecuperoInfo|1|2")
 
 
 def test_absent_sensors_are_none():
@@ -78,8 +99,11 @@ def test_error_state():
         ("eco_mode", "ON", "C|WriteParametri|41|1"),
         ("control_mode", "off", "C|WriteParametri|40|0"),
         ("chronostat", "1", "C|WriteParametri|1111|1"),
-        ("power_level", "3", "C|WriteParametri|36|3"),
-        ("power_level", "3.0", "C|WriteParametri|36|3"),
+        ("power_level", "3", "C|WriteParametri|36|13"),
+        ("power_level", "5.0", "C|WriteParametri|36|15"),
+        ("eco_stop_hysteresis", "0", "C|WriteBancaDati|294|1|00"),
+        ("eco_stop_hysteresis", "3", "C|WriteBancaDati|294|1|03"),
+        ("eco_stop_delay", "10", "C|WriteBancaDati|148|2|0258"),
     ],
 )
 def test_encode(name, payload, expected):
@@ -96,6 +120,10 @@ def test_encode(name, payload, expected):
         ("power_level", "9"),
         ("power_level", "2.5"),
         ("eco_mode", "maybe"),
+        ("eco_stop_hysteresis", "6"),
+        ("eco_stop_hysteresis", "-1"),
+        ("eco_stop_hysteresis", "1.5"),
+        ("eco_stop_delay", "0"),
     ],
 )
 def test_encode_rejects(name, payload):
