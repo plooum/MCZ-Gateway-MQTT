@@ -94,6 +94,29 @@ def discovery_messages(config: Config, firmware: str | None = None) -> list[tupl
     switch("silent_mode", "Silent mode", "mdi:volume-off")
     switch("sound_effects", "Sound effects", "mdi:volume-high", "config")
 
+    def number(key: str, name: str, minimum: int, maximum: int, unit: str, icon: str) -> None:
+        add(
+            "number",
+            key,
+            {
+                "name": name,
+                "icon": icon,
+                "state_topic": state,
+                "value_template": _value(key),
+                "command_topic": f"{base}/set/{key}",
+                "min": minimum,
+                "max": maximum,
+                "step": 1,
+                "mode": "box",
+                "unit_of_measurement": unit,
+                "entity_category": "config",
+            },
+        )
+
+    # Stove database settings (see protocol.DATABASE_COMMANDS).
+    number("eco_stop_hysteresis", "Eco restart hysteresis", 0, 5, "°C", "mdi:thermometer-chevron-down")
+    number("eco_stop_delay", "Eco stop delay", 1, 30, "min", "mdi:timer-sand")
+
     def sensor(key: str, name: str, **extra: Any) -> None:
         add("sensor", key, {"name": name, "state_topic": state, "value_template": _value(key), **extra})
 
