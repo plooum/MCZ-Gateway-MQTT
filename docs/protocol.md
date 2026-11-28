@@ -2,7 +2,8 @@
 
 What is known about the stove's local websocket, and how this gateway reads it.
 Most of it comes from the reverse engineering in
-[Chibald/maestrogateway](https://github.com/Chibald/maestrogateway) (GPL-3.0);
+[Chibald/maestrogateway](https://github.com/Chibald/maestrogateway) (GPL-3.0) and
+[pvillmann/mcz-maestro-esphome](https://github.com/pvillmann/mcz-maestro-esphome) (GPL-3.0);
 the corrections below come from a real stove.
 
 ## Connection

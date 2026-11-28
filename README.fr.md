@@ -18,6 +18,10 @@ vue comme « éteint », commandes non testées envoyables…) et des outils en 
 seule pour trouver les réglages qu'elle ne décode pas encore. Voir
 [docs/protocol.md](docs/protocol.md) (en anglais).
 
+> [!WARNING]
+> Logiciel non officiel, fourni sans garantie : l'auteur n'est pas responsable de
+> l'utilisation qui en est faite. Lis l'[avertissement](#avertissement).
+
 ## Ce que tu obtiens dans Home Assistant
 
 Un appareil avec :
@@ -153,10 +157,33 @@ Ces outils ne font que lire. Détails dans [docs/protocol.md](docs/protocol.md).
 - Certains poêles n'acceptent peut-être qu'un client à la fois : ferme l'appli MCZ
   si la passerelle se reconnecte sans arrêt.
 
-## Crédits et licence
+## Crédits
 
-Connaissance du protocole issue de [Chibald/maestrogateway](https://github.com/Chibald/maestrogateway).
+Cette passerelle existe grâce à la rétro-ingénierie partagée par deux projets :
+
+- [Chibald/maestrogateway](https://github.com/Chibald/maestrogateway) (GPL-3.0) : le
+  websocket local du poêle, les champs de la trame d'informations, les états du poêle
+  et les commandes.
+- [pvillmann/mcz-maestro-esphome](https://github.com/pvillmann/mcz-maestro-esphome)
+  (GPL-3.0) : la trame des paramètres supplémentaires et l'écriture dans la base du
+  poêle, utilisées ici pour l'hystérésis de redémarrage éco et le délai d'arrêt éco.
+
 Ce projet a été écrit par une IA (Claude, Anthropic) et relu par son propriétaire.
 
-GPL-3.0 ou ultérieure. Sans lien avec MCZ. À utiliser à tes risques : tu pilotes
-un appareil de chauffage.
+## Avertissement
+
+Ce logiciel est fourni « tel quel », sans aucune garantie, comme le prévoit la
+[GPL-3.0](LICENSE) (articles 15 et 16). Il n'est ni affilié à MCZ, ni approuvé, ni
+soutenu par MCZ. Le protocole utilisé n'est pas documenté par MCZ et peut varier
+selon les modèles et les versions du logiciel du poêle.
+
+**L'auteur n'est pas responsable de l'utilisation qui est faite de ce système**, ni
+des dommages qu'il pourrait causer, directement ou indirectement : au poêle, au
+logement, aux personnes ou aux biens. Tu pilotes un appareil de chauffage à
+combustible : tu décides seul de l'usage que tu fais de cette passerelle et tu en
+assumes l'entière responsabilité. Ne laisse jamais un poêle fonctionner sans les
+mesures de sécurité exigées par sa notice et par la réglementation en vigueur.
+
+## Licence
+
+[GPL-3.0 ou ultérieure](LICENSE).

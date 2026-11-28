@@ -17,6 +17,10 @@ with its known issues fixed (absent sensors reported as 127.5 °C, an eco pause
 shown as "off", untested commands sendable...) and read-only tools to find the
 settings it does not decode yet. See [docs/protocol.md](docs/protocol.md).
 
+> [!WARNING]
+> Unofficial software, provided without warranty: the author is not responsible for
+> the use made of it. Read the [disclaimer](#disclaimer).
+
 ## What you get in Home Assistant
 
 One device with:
@@ -147,10 +151,32 @@ These tools only read. Details in [docs/protocol.md](docs/protocol.md).
 - Only one client at a time may be supported by some stoves: close the MCZ app if
   the gateway keeps reconnecting.
 
-## Credits and license
+## Credits
 
-Protocol knowledge from [Chibald/maestrogateway](https://github.com/Chibald/maestrogateway).
+This gateway exists thanks to the reverse engineering shared by two projects:
+
+- [Chibald/maestrogateway](https://github.com/Chibald/maestrogateway) (GPL-3.0): the
+  stove's local websocket, the info frame fields, the stove states and the commands.
+- [pvillmann/mcz-maestro-esphome](https://github.com/pvillmann/mcz-maestro-esphome)
+  (GPL-3.0): the extra-parameters frame and the stove database writes, used here
+  for the eco restart hysteresis and the eco stop delay.
+
 This project was written by an AI (Claude, Anthropic) and reviewed by its owner.
 
-GPL-3.0-or-later. Not affiliated with MCZ. Use at your own risk: you are
-controlling a heating appliance.
+## Disclaimer
+
+This software is provided "as is", without warranty of any kind, as stated in the
+[GPL-3.0](LICENSE) (sections 15 and 16). It is not affiliated with, endorsed by or
+supported by MCZ. The protocol it uses is not documented by MCZ and may differ
+between models and firmware versions.
+
+**The author is not responsible for the use made of this system**, nor for any
+damage it may cause, directly or indirectly: to the stove, to the building, to
+people or to property. You are controlling a heating appliance that burns fuel:
+you alone decide how you use this gateway and take full responsibility for it.
+Never leave a stove running without the safety measures required by its manual
+and by the regulations where you live.
+
+## License
+
+[GPL-3.0-or-later](LICENSE).
