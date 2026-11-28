@@ -45,14 +45,33 @@ sont jamais envoyées.
   suffit largement), à portée du Wi-Fi du poêle. Raspberry Pi OS Lite 64 bits est
   conseillé.
 - NetworkManager (par défaut sur Raspberry Pi OS) pour rejoindre le Wi-Fi du poêle.
-- Python 3.11 ou plus récent.
+- Python 3.11 ou plus récent (mode systemd), ou Docker avec le module Compose (mode Docker).
 - Un broker MQTT, par exemple le module complémentaire Mosquitto de Home Assistant,
   et l'intégration MQTT dans Home Assistant.
 - Le nom (`MCZ-…`) et la clé du Wi-Fi du poêle, sur son module Wi-Fi ou dans sa notice.
 
 ## Installation
 
-Sur le Raspberry Pi (relié à ton réseau en Ethernet) :
+La passerelle peut **fonctionner de deux façons**. Les deux lisent le même fichier de
+configuration et se comportent pareil : choisis-en une.
+
+| | **Service systemd** (conseillé sur un Raspberry Pi) | **Conteneur Docker** |
+| :--- | :--- | :--- |
+| Pour | une petite machine dédiée comme un Raspberry Pi | une machine qui fait déjà tourner Docker |
+| Poids | environ 30 Mo de mémoire, rien d'autre à installer | Docker lui-même, plus une image d'environ 200 Mo |
+| Installé par | `sudo ./install.sh` | `docker compose up -d --build` |
+| Configuration | `/etc/mcz-gateway/config.toml` | `config.toml` à côté de `compose.yaml` |
+| Journal | `journalctl -u mcz-gateway -f` | `docker logs -f mcz-gateway` |
+| Lire le poêle | `mcz-gateway probe read` | `docker compose run --rm mcz-gateway probe read` |
+
+Dans les deux cas, **la machine elle-même** doit être connectée au Wi-Fi du poêle
+(`sudo scripts/setup-stove-wifi.sh`, voir plus bas) : le conteneur utilise le réseau
+de la machine.
+
+### Mode 1 : service systemd
+
+Le mode le plus léger, conseillé sur un Raspberry Pi. Sur le Pi (relié à ton réseau
+en Ethernet) :
 
 ```bash
 sudo apt install -y git
@@ -80,35 +99,49 @@ Installation sans questions :
 sudo MQTT_HOST=192.168.1.10 MQTT_USER=mcz MQTT_PASSWORD=secret ./install.sh --yes
 ```
 
-### Mise à jour
+Mise à jour (la configuration est conservée) :
 
 ```bash
 cd MCZ-Gateway-MQTT && git pull && sudo ./install.sh
 ```
 
-La configuration est conservée.
-
-### Désinstallation
+Désinstallation :
 
 ```bash
 sudo ./uninstall.sh            # garde /etc/mcz-gateway
 sudo ./uninstall.sh --purge    # supprime aussi la configuration et l'utilisateur du service
 ```
 
-### Docker
+### Mode 2 : conteneur Docker
+
+Pour une machine qui fait déjà tourner Docker (avec le module Compose) et dont le
+Wi-Fi est à portée du poêle.
 
 ```bash
-docker build -t mcz-gateway .
-docker run -d --name mcz-gateway --restart unless-stopped --network host \
-  -v /etc/mcz-gateway/config.toml:/etc/mcz-gateway/config.toml:ro mcz-gateway
+git clone https://github.com/plooum/MCZ-Gateway-MQTT
+cd MCZ-Gateway-MQTT
+sudo scripts/setup-stove-wifi.sh          # connecte la machine au Wi-Fi du poêle
+cp config.example.toml config.toml        # puis renseigne la section [mqtt]
+sudo chown 10001 config.toml && sudo chmod 600 config.toml   # lisible par l'utilisateur du conteneur seulement
+docker compose up -d --build
 ```
 
-La machine hôte doit elle-même être connectée au Wi-Fi du poêle.
+Le conteneur tourne avec un utilisateur sans privilèges (uid 10001), sur le réseau de
+la machine (`network_mode: host`) et avec `restart: unless-stopped` ; voir
+[compose.yaml](compose.yaml).
+
+Mise à jour :
+
+```bash
+git pull && docker compose up -d --build
+```
+
+Désinstallation : `docker compose down`, puis supprime le dossier.
 
 ## Configuration
 
-`/etc/mcz-gateway/config.toml`, voir [config.example.toml](config.example.toml).
-Redémarre le service après une modification : `sudo systemctl restart mcz-gateway`.
+Voir [config.example.toml](config.example.toml). Redémarre après une modification :
+`sudo systemctl restart mcz-gateway` (systemd) ou `docker compose restart` (Docker).
 
 ## Topics MQTT
 

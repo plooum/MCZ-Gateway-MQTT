@@ -1,0 +1,13 @@
+# Docker mode: docker compose up -d --build
+# The host must be connected to the stove's Wi-Fi (scripts/setup-stove-wifi.sh),
+# and config.toml (from config.example.toml) readable by uid 10001.
+services:
+  mcz-gateway:
+    build: .
+    image: mcz-gateway
+    container_name: mcz-gateway
+    restart: unless-stopped
+    # The stove is reached through the host's Wi-Fi (192.168.120.0/24).
+    network_mode: host
+    volumes:
+      - ./config.toml:/etc/mcz-gateway/config.toml:ro

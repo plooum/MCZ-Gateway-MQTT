@@ -24,3 +24,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: shellcheck install.sh uninstall.sh scripts/*.sh
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker build -t mcz-gateway .
+      - name: Image runs as uid 10001 and reads its configuration
+        run: |
+          docker image ls mcz-gateway --format 'size: {{.Size}}'
+          docker run --rm mcz-gateway --version
+          test "$(docker run --rm --entrypoint id mcz-gateway -u)" = 10001
+          cp config.example.toml /tmp/config.toml && chmod 644 /tmp/config.toml
+          # No broker set: the gateway must stop with a clear message.
+          out="$(docker run --rm -v /tmp/config.toml:/etc/mcz-gateway/config.toml:ro mcz-gateway run 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "mqtt.host is not set"
