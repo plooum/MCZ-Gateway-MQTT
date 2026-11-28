@@ -24,8 +24,9 @@ One device with:
 - a **thermostat** (climate): current and target temperature, on/off, `eco` preset,
   heating / preheating / idle activity;
 - **switches**: power, eco mode, automatic mode, chronostat, silent mode, sound effects;
+- **power level** (1 to 5);
 - **settings**: eco restart hysteresis (°C below the setpoint that relights the stove after an eco stop) and eco stop delay;
-- **sensors**: ambient, fume and motherboard temperatures, state, error, power level,
+- **sensors**: ambient, fume and motherboard temperatures, state, error,
   fans, operating hours, hours to service, ignitions.
 
 The gateway only sends commands known to be safe. Diagnostics commands (which
@@ -118,7 +119,7 @@ With the default `base_topic = "mcz_gateway"`:
 | `target_temperature` | 5 to 40, step 0.5 |
 | `preset_mode` | `eco` / `none` |
 | `eco_mode`, `control_mode` (automatic), `chronostat`, `silent_mode`, `sound_effects`, `active_mode` | `ON` / `OFF` |
-| `power_level` | 1 to 5 |
+| `power_level` | 1 to 5 (in automatic mode the stove may change it itself) |
 | `eco_stop_hysteresis` | 0 to 5 (°C) |
 | `eco_stop_delay` | 1 to 30 (minutes) |
 | `front_fan`, `ducted_fan_1`, `ducted_fan_2` | 0 to 6 |
