@@ -16,14 +16,28 @@ from .stove import StoveClient
 
 log = logging.getLogger(__name__)
 
+# Availability is published again this often (seconds), in case a retained
+# message was lost: broker restarted without persistence, ACL fixed later...
+AVAILABILITY_INTERVAL = 60
+# How long to wait for our own retained state at startup (seconds).
+RECOVERY_TIMEOUT = 3
+# At most one "publication refused" warning per this many seconds.
+REFUSAL_LOG_INTERVAL = 300
+
 
 class Gateway:
     def __init__(self, config: Config) -> None:
         self.config = config
         self.base = config.mqtt.base_topic
+        self.state_topic = f"{self.base}/state"
         self.client: aiomqtt.Client | None = None
         self.state: dict[str, Any] = {}
         self.firmware: str | None = None
+        # hvac_mode left in the broker by the previous run: the stove alone cannot
+        # tell "switched off" from "eco pause" while extinguishing or cooling.
+        self.previous_mode: str | None = None
+        self._recovered = asyncio.Event()
+        self._last_refusal_log = 0.0
         self.stove = StoveClient(
             config.stove.host,
             config.stove.port,
@@ -48,36 +62,78 @@ class Gateway:
         will = aiomqtt.Will(f"{self.base}/status", "offline", qos=1, retain=True)
         while True:
             try:
-                async with aiomqtt.Client(
+                client = aiomqtt.Client(
                     hostname=mqtt.host,
                     port=mqtt.port,
                     username=mqtt.username or None,
                     password=mqtt.password or None,
                     identifier=mqtt.client_id,
                     will=will,
-                ) as client:
+                    # MQTT 5: the broker says when it refuses a publication.
+                    protocol=aiomqtt.ProtocolVersion.V5,
+                )
+                self._watch_refusals(client)
+                async with client:
                     log.info("Connected to the MQTT broker %s:%s", mqtt.host, mqtt.port)
                     self.client = client
-                    await client.publish(f"{self.base}/status", "online", qos=1, retain=True)
-                    await self._publish_stove_status()
+                    if not self._recovered.is_set():
+                        await client.subscribe(self.state_topic, qos=1)
+                        asyncio.get_running_loop().call_later(RECOVERY_TIMEOUT, self._recovered.set)
+                    await self._publish_availability()
                     await self._publish_discovery()
                     if self.state:
                         await self._publish_state()
                     await client.subscribe(f"{self.base}/set/+", qos=1)
                     await client.subscribe(f"{mqtt.discovery_prefix}/status")
-                    async for message in client.messages:
-                        await self._on_mqtt_message(message)
+                    heartbeat = asyncio.create_task(self._availability_heartbeat())
+                    try:
+                        async for message in client.messages:
+                            await self._on_mqtt_message(message)
+                    finally:
+                        heartbeat.cancel()
             except aiomqtt.MqttError as err:
                 log.warning("MQTT connection lost: %s; retrying in 5 s", err)
             finally:
                 self.client = None
             await asyncio.sleep(5)
 
-    async def _publish(self, topic: str, payload: str, retain: bool = False) -> None:
+    def _watch_refusals(self, client: aiomqtt.Client) -> None:
+        """Log when the broker refuses a publication (usually its ACL)."""
+        paho = getattr(client, "_client", None)
+        original = getattr(paho, "on_publish", None)
+        if paho is None or original is None:
+            return
+
+        def on_publish(paho_client, userdata, mid, reason_code, properties):
+            if getattr(reason_code, "is_failure", False):
+                now = asyncio.get_running_loop().time()
+                if now - self._last_refusal_log > REFUSAL_LOG_INTERVAL:
+                    self._last_refusal_log = now
+                    log.warning(
+                        "The broker refused a publication (%s): allow this account to "
+                        "write %s/# and %s/# in the broker's ACL",
+                        reason_code,
+                        self.base,
+                        self.config.mqtt.discovery_prefix,
+                    )
+            original(paho_client, userdata, mid, reason_code, properties)
+
+        paho.on_publish = on_publish
+
+    async def _availability_heartbeat(self) -> None:
+        while True:
+            await asyncio.sleep(AVAILABILITY_INTERVAL)
+            await self._publish_availability()
+
+    async def _publish_availability(self) -> None:
+        await self._publish(f"{self.base}/status", "online", retain=True)
+        await self._publish_stove_status()
+
+    async def _publish(self, topic: str, payload: str, retain: bool = False, qos: int = 1) -> None:
         if self.client is None:
             return
         try:
-            await self.client.publish(topic, payload, qos=0, retain=retain)
+            await self.client.publish(topic, payload, qos=qos, retain=retain)
         except aiomqtt.MqttError as err:
             log.debug("Publish to %s failed: %s", topic, err)
 
@@ -97,6 +153,9 @@ class Gateway:
     async def _on_mqtt_message(self, message: aiomqtt.Message) -> None:
         topic = str(message.topic)
         payload = message.payload.decode(errors="replace") if isinstance(message.payload, bytes) else str(message.payload)
+        if topic == self.state_topic:
+            await self._recover_state(payload)
+            return
         if topic == f"{self.config.mqtt.discovery_prefix}/status":
             if payload == "online":
                 log.info("Home Assistant restarted: publishing discovery again")
@@ -135,15 +194,39 @@ class Gateway:
         log.info("Stove %s", "online" if connected else "offline")
         await self._publish_stove_status()
 
+    async def _recover_state(self, payload: str) -> None:
+        """Read back the retained state of the previous run, once."""
+        if self._recovered.is_set():
+            return
+        try:
+            mode = json.loads(payload).get("hvac_mode")
+        except (ValueError, AttributeError):
+            mode = None
+        if mode in ("heat", "off"):
+            self.previous_mode = mode
+            log.info("Previous mode from the broker: %s", mode)
+        self._recovered.set()
+        if self.client is not None:
+            try:
+                await self.client.unsubscribe(self.state_topic)
+            except aiomqtt.MqttError:
+                pass
+
     async def _on_stove_message(self, message: str) -> None:
         msg_type, fields = split_message(message)
         if self.config.publish_raw:
-            await self._publish(f"{self.base}/raw/{msg_type}", message)
+            await self._publish(f"{self.base}/raw/{msg_type}", message, qos=0)
         if msg_type != "01":
             name = MESSAGE_TYPES.get(msg_type, "unknown")
             log.info("Frame of type %s (%s), %d fields: %s", msg_type, name, len(fields), message)
             return
-        state = decode_info(message, self.state.get("hvac_mode"))
+        if not self._recovered.is_set():
+            # Do not publish a guessed mode over the one the previous run left.
+            try:
+                await asyncio.wait_for(self._recovered.wait(), RECOVERY_TIMEOUT + 2)
+            except asyncio.TimeoutError:
+                self._recovered.set()
+        state = decode_info(message, self.state.get("hvac_mode") or self.previous_mode)
         if state["field_count"] != 60 and state["field_count"] != self.state.get("field_count"):
             log.info("Info frame has %d fields (60 known)", state["field_count"])
         firmware = state.get("firmware_version")
