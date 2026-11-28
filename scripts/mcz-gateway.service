@@ -1,0 +1,30 @@
+[Unit]
+Description=MCZ Maestro stove to MQTT gateway
+Documentation=https://github.com/plooum/MCZ-Gateway-MQTT
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mcz-gateway
+Group=mcz-gateway
+ExecStart=/opt/mcz-gateway/venv/bin/mcz-gateway --config /etc/mcz-gateway/config.toml run
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+# Hardening: the gateway only needs the network.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
