@@ -58,7 +58,7 @@ configuration et se comportent pareil : choisis-en une.
 | | **Service systemd** (conseillé sur un Raspberry Pi) | **Conteneur Docker** |
 | :--- | :--- | :--- |
 | Pour | une petite machine dédiée comme un Raspberry Pi | une machine qui fait déjà tourner Docker |
-| Poids | environ 30 Mo de mémoire, rien d'autre à installer | Docker lui-même, plus une image d'environ 150 Mo |
+| Poids | environ 30 Mo de mémoire, rien d'autre à installer | Docker lui-même, plus une image d'environ 200 Mo |
 | Installé par | `sudo ./install.sh` | `docker compose up -d --build` |
 | Configuration | `/etc/mcz-gateway/config.toml` | `config.toml` à côté de `compose.yaml` |
 | Journal | `journalctl -u mcz-gateway -f` | `docker logs -f mcz-gateway` |

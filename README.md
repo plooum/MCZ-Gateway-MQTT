@@ -53,7 +53,7 @@ behave the same way; pick one.
 | | **systemd service** (recommended on a Raspberry Pi) | **Docker container** |
 | :--- | :--- | :--- |
 | For | a small dedicated machine such as a Raspberry Pi | a machine that already runs Docker |
-| Footprint | about 30 MB of RAM, nothing else to install | Docker itself plus an image of about 150 MB |
+| Footprint | about 30 MB of RAM, nothing else to install | Docker itself plus an image of about 200 MB |
 | Installed by | `sudo ./install.sh` | `docker compose up -d --build` |
 | Configuration | `/etc/mcz-gateway/config.toml` | `config.toml` next to `compose.yaml` |
 | Logs | `journalctl -u mcz-gateway -f` | `docker logs -f mcz-gateway` |
