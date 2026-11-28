@@ -1,0 +1,155 @@
+"""Bridge between the stove and an MQTT broker."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from typing import Any
+
+import aiomqtt
+
+from .config import Config
+from .discovery import discovery_messages
+from .protocol import MESSAGE_TYPES, decode_info, encode_command, parse_bool, split_message
+from .stove import StoveClient
+
+log = logging.getLogger(__name__)
+
+
+class Gateway:
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.base = config.mqtt.base_topic
+        self.client: aiomqtt.Client | None = None
+        self.state: dict[str, Any] = {}
+        self.firmware: str | None = None
+        self.stove = StoveClient(
+            config.stove.host,
+            config.stove.port,
+            config.stove.poll_interval,
+            on_message=self._on_stove_message,
+            on_status=self._on_stove_status,
+        )
+
+    async def run(self) -> None:
+        stove_task = asyncio.create_task(self.stove.run())
+        try:
+            await self._mqtt_loop()
+        finally:
+            stove_task.cancel()
+
+    # ------------------------------------------------------------- MQTT side
+
+    async def _mqtt_loop(self) -> None:
+        mqtt = self.config.mqtt
+        if not mqtt.host:
+            raise SystemExit("mqtt.host is not set in the configuration")
+        will = aiomqtt.Will(f"{self.base}/status", "offline", qos=1, retain=True)
+        while True:
+            try:
+                async with aiomqtt.Client(
+                    hostname=mqtt.host,
+                    port=mqtt.port,
+                    username=mqtt.username or None,
+                    password=mqtt.password or None,
+                    identifier=mqtt.client_id,
+                    will=will,
+                ) as client:
+                    log.info("Connected to the MQTT broker %s:%s", mqtt.host, mqtt.port)
+                    self.client = client
+                    await client.publish(f"{self.base}/status", "online", qos=1, retain=True)
+                    await self._publish_stove_status()
+                    await self._publish_discovery()
+                    if self.state:
+                        await self._publish_state()
+                    await client.subscribe(f"{self.base}/set/+", qos=1)
+                    await client.subscribe(f"{mqtt.discovery_prefix}/status")
+                    async for message in client.messages:
+                        await self._on_mqtt_message(message)
+            except aiomqtt.MqttError as err:
+                log.warning("MQTT connection lost: %s; retrying in 5 s", err)
+            finally:
+                self.client = None
+            await asyncio.sleep(5)
+
+    async def _publish(self, topic: str, payload: str, retain: bool = False) -> None:
+        if self.client is None:
+            return
+        try:
+            await self.client.publish(topic, payload, qos=0, retain=retain)
+        except aiomqtt.MqttError as err:
+            log.debug("Publish to %s failed: %s", topic, err)
+
+    async def _publish_discovery(self) -> None:
+        if not self.config.mqtt.discovery:
+            return
+        for topic, payload in discovery_messages(self.config, self.firmware):
+            await self._publish(topic, json.dumps(payload), retain=True)
+
+    async def _publish_state(self) -> None:
+        await self._publish(f"{self.base}/state", json.dumps(self.state), retain=True)
+
+    async def _publish_stove_status(self) -> None:
+        status = "online" if self.stove.connected else "offline"
+        await self._publish(f"{self.base}/stove", status, retain=True)
+
+    async def _on_mqtt_message(self, message: aiomqtt.Message) -> None:
+        topic = str(message.topic)
+        payload = message.payload.decode(errors="replace") if isinstance(message.payload, bytes) else str(message.payload)
+        if topic == f"{self.config.mqtt.discovery_prefix}/status":
+            if payload == "online":
+                log.info("Home Assistant restarted: publishing discovery again")
+                await self._publish_discovery()
+                await self._publish_state()
+            return
+        name = topic.rsplit("/", 1)[-1]
+        await self.handle_command(name, payload)
+
+    async def handle_command(self, name: str, payload: str) -> None:
+        if not self.stove.connected:
+            log.warning("Command %s=%s ignored: the stove is not connected", name, payload)
+            return
+        try:
+            if name == "hvac_mode":
+                name, payload = "power", "1" if payload.strip().lower() == "heat" else "0"
+            elif name == "preset_mode":
+                name, payload = "eco_mode", "1" if payload.strip().lower() == "eco" else "0"
+            message = encode_command(name, payload)
+        except ValueError as err:
+            log.warning("Command %s=%r rejected: %s", name, payload, err)
+            return
+        log.info("Command %s=%s -> %s", name, payload, message)
+        await self.stove.send(message)
+        if name == "power":
+            # Show the requested mode straight away: the stove only reports
+            # "extinguishing" or "checking" for a while.
+            self.state["hvac_mode"] = "heat" if parse_bool(payload) else "off"
+            self.state["power"] = self.state["hvac_mode"] == "heat"
+            await self._publish_state()
+        asyncio.get_running_loop().call_later(1.0, self.stove.request_poll)
+
+    # ------------------------------------------------------------ stove side
+
+    async def _on_stove_status(self, connected: bool) -> None:
+        log.info("Stove %s", "online" if connected else "offline")
+        await self._publish_stove_status()
+
+    async def _on_stove_message(self, message: str) -> None:
+        msg_type, fields = split_message(message)
+        if self.config.publish_raw:
+            await self._publish(f"{self.base}/raw/{msg_type}", message)
+        if msg_type != "01":
+            name = MESSAGE_TYPES.get(msg_type, "unknown")
+            log.info("Frame of type %s (%s), %d fields: %s", msg_type, name, len(fields), message)
+            return
+        state = decode_info(message, self.state.get("hvac_mode"))
+        if state["field_count"] != 60 and state["field_count"] != self.state.get("field_count"):
+            log.info("Info frame has %d fields (60 known)", state["field_count"])
+        firmware = state.get("firmware_version")
+        if state != self.state:
+            self.state = state
+            await self._publish_state()
+        if firmware and firmware != self.firmware:
+            self.firmware = firmware
+            await self._publish_discovery()
