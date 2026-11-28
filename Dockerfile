@@ -1,12 +1,12 @@
-# docker build -t mcz-gateway .
-# docker run -d --name mcz-gateway --restart unless-stopped --network host \
-#   -v /path/to/config.toml:/etc/mcz-gateway/config.toml:ro mcz-gateway
-# The host must be connected to the stove's Wi-Fi (scripts/setup-stove-wifi.sh).
+# Docker mode, see compose.yaml and the README ("Mode 2: Docker container").
 FROM python:3.13-slim
 WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install --no-cache-dir . && rm -rf /src
-USER nobody
+RUN pip install --no-cache-dir . \
+    && rm -rf /src \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mcz-gateway
+WORKDIR /
+USER 10001
 ENTRYPOINT ["mcz-gateway", "--config", "/etc/mcz-gateway/config.toml"]
 CMD ["run"]
