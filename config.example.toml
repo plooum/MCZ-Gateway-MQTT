@@ -1,0 +1,32 @@
+# MCZ-Gateway-MQTT configuration.
+# Installed as /etc/mcz-gateway/config.toml (readable by the service user only).
+
+# DEBUG, INFO, WARNING or ERROR.
+log_level = "INFO"
+# Publish every raw stove frame on <base_topic>/raw/<type> (helps to find new fields).
+publish_raw = true
+
+[stove]
+# The stove's own address on its Wi-Fi access point (fixed by MCZ).
+host = "192.168.120.1"
+port = 81
+# Seconds between two reads.
+poll_interval = 10
+
+[mqtt]
+# Address of your MQTT broker, e.g. the Home Assistant host running Mosquitto.
+host = ""
+port = 1883
+username = ""
+password = ""
+client_id = "mcz-gateway"
+base_topic = "mcz_gateway"
+# Home Assistant MQTT discovery.
+discovery = true
+discovery_prefix = "homeassistant"
+
+[device]
+# Used for the Home Assistant device and entity ids: change it for a second stove.
+id = "mcz_stove"
+name = "Pellet stove"
+model = "MCZ Maestro"
