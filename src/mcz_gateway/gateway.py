@@ -11,7 +11,15 @@ import aiomqtt
 
 from .config import Config
 from .discovery import discovery_messages
-from .protocol import MESSAGE_TYPES, decode_info, encode_command, parse_bool, split_message
+from .protocol import (
+    DATABASE_COMMANDS,
+    MESSAGE_TYPES,
+    decode_extra,
+    decode_info,
+    encode_command,
+    parse_bool,
+    split_message,
+)
 from .stove import StoveClient
 
 log = logging.getLogger(__name__)
@@ -32,6 +40,8 @@ class Gateway:
         self.state_topic = f"{self.base}/state"
         self.client: aiomqtt.Client | None = None
         self.state: dict[str, Any] = {}
+        # Last extra-parameters frame, merged into every published state.
+        self.extra: dict[str, Any] = {}
         self.firmware: str | None = None
         # hvac_mode left in the broker by the previous run: the stove alone cannot
         # tell "switched off" from "eco pause" while extinguishing or cooling.
@@ -186,7 +196,8 @@ class Gateway:
             self.state["hvac_mode"] = "heat" if parse_bool(payload) else "off"
             self.state["power"] = self.state["hvac_mode"] == "heat"
             await self._publish_state()
-        asyncio.get_running_loop().call_later(1.0, self.stove.request_poll)
+        database = name in DATABASE_COMMANDS
+        asyncio.get_running_loop().call_later(1.0, lambda: self.stove.request_poll(extra=database))
 
     # ------------------------------------------------------------ stove side
 
@@ -216,6 +227,15 @@ class Gateway:
         msg_type, fields = split_message(message)
         if self.config.publish_raw:
             await self._publish(f"{self.base}/raw/{msg_type}", message, qos=0)
+        if msg_type == "03":
+            extra = decode_extra(message)
+            if extra != self.extra:
+                log.info("Extra parameters: %s", extra)
+                self.extra = extra
+                if self.state:
+                    self.state.update(extra)
+                    await self._publish_state()
+            return
         if msg_type != "01":
             name = MESSAGE_TYPES.get(msg_type, "unknown")
             log.info("Frame of type %s (%s), %d fields: %s", msg_type, name, len(fields), message)
@@ -227,6 +247,7 @@ class Gateway:
             except asyncio.TimeoutError:
                 self._recovered.set()
         state = decode_info(message, self.state.get("hvac_mode") or self.previous_mode)
+        state.update(self.extra)
         if state["field_count"] != 60 and state["field_count"] != self.state.get("field_count"):
             log.info("Info frame has %d fields (60 known)", state["field_count"])
         firmware = state.get("firmware_version")

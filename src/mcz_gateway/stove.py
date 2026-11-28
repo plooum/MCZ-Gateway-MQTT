@@ -9,7 +9,10 @@ from collections.abc import Awaitable, Callable
 
 import websockets
 
-from .protocol import READ_INFO, split_message
+from .protocol import READ_EXTRA, READ_INFO, split_message
+
+# Seconds between two reads of the extra parameters (eco stop settings...).
+EXTRA_INTERVAL = 300.0
 
 log = logging.getLogger(__name__)
 
@@ -40,12 +43,16 @@ class StoveClient:
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._poll_now = asyncio.Event()
         self._last_info = 0.0
+        self._next_extra = 0.0
 
     async def send(self, message: str) -> None:
         """Queue a message; it is sent as soon as the stove is connected."""
         await self._queue.put(message)
 
-    def request_poll(self) -> None:
+    def request_poll(self, extra: bool = False) -> None:
+        """Read the stove now; with extra, also its extra parameters."""
+        if extra:
+            self._next_extra = 0.0
         self._poll_now.set()
 
     async def run(self) -> None:
@@ -115,8 +122,12 @@ class StoveClient:
             await ws.send(message)
 
     async def _poller(self) -> None:
+        self._next_extra = 0.0  # read the extra parameters after each (re)connection
         while True:
             await self._queue.put(READ_INFO)
+            if time.monotonic() >= self._next_extra:
+                await self._queue.put(READ_EXTRA)
+                self._next_extra = time.monotonic() + EXTRA_INTERVAL
             self._poll_now.clear()
             try:
                 await asyncio.wait_for(self._poll_now.wait(), self.poll_interval)

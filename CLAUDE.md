@@ -27,6 +27,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[test]'
 
 - On n'envoie au poêle **que** des commandes de `COMMANDS` (protocol.py), avec vérification des bornes. Jamais de `C|Diagnostica|…`, jamais de commande dont l'effet n'a pas été vérifié sur un vrai poêle.
 - L'exploration passe par `mcz-gateway probe` : lectures seulement (`C|Recupero…`).
+- Les réglages de la base du poêle (`C|WriteBancaDati`, `DATABASE_COMMANDS`) sont probablement en mémoire permanente : jamais d'écriture répétée ni automatique ; tester une nouvelle cellule avec le propriétaire, en relisant la trame `03` et l'appli MCZ.
 - Le poêle répond mal aux pings websocket (pong masqué) : laisser `ping_interval=None`.
 
 ## Conventions

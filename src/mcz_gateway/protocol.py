@@ -19,10 +19,12 @@ from dataclasses import dataclass
 from typing import Any
 
 READ_INFO = "C|RecuperoInfo"
+# Extra parameters (reply "03|..."): recipes, room probe, eco stop delay and hysteresis.
+READ_EXTRA = "C|RecuperoParametriExtra|11"
 
 # Only requests whose name starts with "Recupero" ("retrieve") are allowed by the
 # probe: they read data and never change a setting.
-READ_REQUEST_RE = re.compile(r"^C\|Recupero[A-Za-z]+$")
+READ_REQUEST_RE = re.compile(r"^C\|Recupero[A-Za-z]+(\|[0-9]{1,3})?$")
 
 MESSAGE_TYPES = {
     "00": "parameters",
@@ -77,7 +79,7 @@ INFO_FIELDS: tuple[Field, ...] = (
     Field(26, "target_temperature", "temperature"),
     Field(27, "boiler_target_temperature", "temperature", optional=True),
     Field(28, "motherboard_temperature", "temperature"),
-    Field(29, "power_level"),
+    Field(29, "power_level", "power_level"),  # 11..15 on the wire = power 1..5
     Field(30, "firmware_version", "firmware"),
     Field(31, "database_id"),
     Field(32, "clock_hours"),
@@ -192,6 +194,8 @@ def decode_value(field: Field, raw: str) -> Any:
         return bool(value)
     if field.kind == "threeway":
         return "sanitary" if value == 1 else "heating"
+    if field.kind == "power_level":
+        return value - 10 if 11 <= value <= 15 else value
     if field.kind == "firmware":
         # 0x010a0b -> "1.10.11"
         return ".".join(str(int(raw[i : i + 2], 16)) for i in range(0, len(raw), 2))
@@ -231,6 +235,35 @@ def decode_info(message: str, previous_mode: str | None = None) -> dict[str, Any
     return data
 
 
+# Extra parameters frame ("03|..."), 0-based index after the type. Field meanings
+# from pvillmann/mcz-maestro-esphome, checked on a real stove (2026-11-28):
+# "03|03|02|01|0258|01|..." with a 1 °C hysteresis and a 10 min delay in the MCZ app.
+EXTRA_FIELDS = {
+    0: "air_recipe",
+    1: "pellet_recipe",
+    2: "room_input",  # 0 = external thermostat, 1 = stove probe, 255 = Wi-Fi probe
+    3: "eco_stop_delay",  # seconds on the wire, minutes here
+    4: "eco_stop_hysteresis",  # whole °C below the setpoint that restarts the stove
+}
+
+
+def decode_extra(message: str) -> dict[str, Any]:
+    """Decode an extra-parameters frame ("03|...")."""
+    msg_type, fields = split_message(message)
+    if msg_type != "03":
+        raise ValueError(f"not an extra-parameters frame: type {msg_type!r}")
+    data: dict[str, Any] = {}
+    for index, key in EXTRA_FIELDS.items():
+        if index >= len(fields):
+            continue
+        try:
+            value = int(fields[index], 16)
+        except ValueError:
+            continue
+        data[key] = round(value / 60) if key == "eco_stop_delay" else value
+    return data
+
+
 def derive_mode(state: StoveState | None, previous_mode: str | None) -> str:
     """Home Assistant hvac_mode ("heat" or "off") for a stove state."""
     if state is None:
@@ -262,10 +295,34 @@ COMMANDS: dict[str, Command] = {
     "silent_mode": Command(45, "bool"),
     "sound_effects": Command(50, "bool"),
     "active_mode": Command(35, "bool"),
-    "power_level": Command(36, "int", 1, 5),
+    "power_level": Command(36, "power_level", 1, 5),
     "front_fan": Command(37, "int", 0, 6),
     "ducted_fan_1": Command(38, "int", 0, 6),
     "ducted_fan_2": Command(39, "int", 0, 6),
+}
+
+
+
+@dataclass(frozen=True)
+class DatabaseCommand:
+    """A setting stored in the stove's database: "C|WriteBancaDati|<cell>|<bytes>|<hex>".
+
+    It is probably kept in permanent memory: meant for occasional changes by
+    hand, not for an automation that writes it over and over.
+    """
+
+    cell: int
+    size: int  # bytes, 1 or 2
+    minimum: int
+    maximum: int
+    scale: int = 1  # wire value = value * scale
+
+
+DATABASE_COMMANDS: dict[str, DatabaseCommand] = {
+    # The MCZ app offers 0 to 5 °C, step 1.
+    "eco_stop_hysteresis": DatabaseCommand(294, 1, 0, 5),
+    # Minutes at the setpoint before an eco stop, stored in seconds.
+    "eco_stop_delay": DatabaseCommand(148, 2, 1, 30, scale=60),
 }
 
 _TRUE = {"1", "on", "true", "yes", "heat"}
@@ -283,6 +340,9 @@ def parse_bool(payload: str) -> bool:
 
 def encode_command(name: str, payload: str) -> str:
     """Build the websocket message for a command, or raise ValueError."""
+    database = DATABASE_COMMANDS.get(name)
+    if database is not None:
+        return _encode_database(name, database, payload)
     command = COMMANDS.get(name)
     if command is None:
         raise ValueError(f"unknown command {name!r}")
@@ -297,6 +357,10 @@ def encode_command(name: str, payload: str) -> str:
             raise ValueError(f"temperature must be a multiple of 0.5: {payload!r}")
         _check_range(name, command, degrees)
         value = int(degrees * 2)
+    elif command.kind == "power_level":
+        level = _parse_int(name, payload)
+        _check_range(name, command, level)
+        value = level + 10
     else:
         number = float(payload)
         if number != int(number):
@@ -304,6 +368,21 @@ def encode_command(name: str, payload: str) -> str:
         _check_range(name, command, number)
         value = int(number)
     return f"C|WriteParametri|{command.param_id}|{value}"
+
+
+def _parse_int(name: str, payload: str) -> int:
+    number = float(payload)
+    if number != int(number):
+        raise ValueError(f"{name} must be an integer: {payload!r}")
+    return int(number)
+
+
+def _encode_database(name: str, command: DatabaseCommand, payload: str) -> str:
+    value = _parse_int(name, payload)
+    if not command.minimum <= value <= command.maximum:
+        raise ValueError(f"{name} must be between {command.minimum} and {command.maximum}: {value}")
+    raw = value * command.scale
+    return f"C|WriteBancaDati|{command.cell}|{command.size}|{raw:0{command.size * 2}x}"
 
 
 def _check_range(name: str, command: Command, value: float) -> None:

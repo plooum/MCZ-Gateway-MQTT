@@ -4,7 +4,7 @@ import json
 from mcz_gateway.config import Config
 from mcz_gateway.gateway import Gateway
 
-from test_protocol import FRAME
+from test_protocol import EXTRA_FRAME, FRAME
 
 COOLING = "01|29" + FRAME[5:]  # state 41: cooling, after "off" or before an eco pause
 
@@ -44,3 +44,17 @@ def test_recovery_only_once():
         return gw.previous_mode
 
     assert run(scenario()) == "off"
+
+
+def test_extra_parameters_are_merged_into_the_state():
+    async def scenario():
+        gw = Gateway(Config())
+        await gw._recover_state("{}")
+        await gw._on_stove_message(EXTRA_FRAME)
+        await gw._on_stove_message(FRAME)
+        return gw.state
+
+    state = run(scenario())
+    assert state["eco_stop_hysteresis"] == 1
+    assert state["eco_stop_delay"] == 10
+    assert state["ambient_temperature"] == 20.0

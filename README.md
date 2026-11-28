@@ -24,6 +24,7 @@ One device with:
 - a **thermostat** (climate): current and target temperature, on/off, `eco` preset,
   heating / preheating / idle activity;
 - **switches**: power, eco mode, automatic mode, chronostat, silent mode, sound effects;
+- **settings**: eco restart hysteresis (°C below the setpoint that relights the stove after an eco stop) and eco stop delay;
 - **sensors**: ambient, fume and motherboard temperatures, state, error, power level,
   fans, operating hours, hours to service, ignitions.
 
@@ -118,9 +119,14 @@ With the default `base_topic = "mcz_gateway"`:
 | `preset_mode` | `eco` / `none` |
 | `eco_mode`, `control_mode` (automatic), `chronostat`, `silent_mode`, `sound_effects`, `active_mode` | `ON` / `OFF` |
 | `power_level` | 1 to 5 |
+| `eco_stop_hysteresis` | 0 to 5 (°C) |
+| `eco_stop_delay` | 1 to 30 (minutes) |
 | `front_fan`, `ducted_fan_1`, `ducted_fan_2` | 0 to 6 |
 
 Commands are ignored while the stove is not connected.
+
+`eco_stop_hysteresis` and `eco_stop_delay` are stored in the stove's memory:
+change them by hand now and then, not from an automation that writes them over and over.
 
 ## Exploring the stove
 
