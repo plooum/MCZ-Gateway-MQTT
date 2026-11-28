@@ -192,7 +192,7 @@ This gateway exists thanks to the reverse engineering shared by two projects:
   (GPL-3.0): the extra-parameters frame and the stove database writes, used here
   for the eco restart hysteresis and the eco stop delay.
 
-This project was written by an AI (Claude, Anthropic) and reviewed by its owner.
+Developed with AI assistance.
 
 ## Disclaimer
 
