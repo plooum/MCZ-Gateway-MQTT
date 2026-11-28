@@ -107,7 +107,7 @@ def discovery_messages(config: Config, firmware: str | None = None) -> list[tupl
         "error",
         "Error",
         icon="mdi:alert",
-        value_template="{{ value_json.error or 'None' }}",
+        value_template="{{ value_json.error or 'OK' }}",
     )
     sensor("power_level", "Power level", icon="mdi:fire-circle", entity_category="diagnostic")
     sensor("front_fan", "Front fan", icon="mdi:fan")
