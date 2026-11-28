@@ -18,6 +18,14 @@ def test_discovery_topics_and_ids():
     assert climate["device"]["sw_version"] == "1.10.11"
     assert climate["mode_command_topic"] == "mcz_gateway/set/hvac_mode"
     json.dumps(messages)  # serialisable
+    assert "homeassistant/number/mcz_stove/power_level/config" in topics
+    assert "homeassistant/sensor/mcz_stove/power_level/config" not in topics
+
+
+def test_obsolete_topics():
+    from mcz_gateway.discovery import obsolete_topics
+
+    assert obsolete_topics(config_mod.Config()) == ["homeassistant/sensor/mcz_stove/power_level/config"]
 
 
 def test_load_config(tmp_path):

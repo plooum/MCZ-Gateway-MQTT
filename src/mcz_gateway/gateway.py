@@ -10,7 +10,7 @@ from typing import Any
 import aiomqtt
 
 from .config import Config
-from .discovery import discovery_messages
+from .discovery import discovery_messages, obsolete_topics
 from .protocol import (
     DATABASE_COMMANDS,
     MESSAGE_TYPES,
@@ -150,6 +150,8 @@ class Gateway:
     async def _publish_discovery(self) -> None:
         if not self.config.mqtt.discovery:
             return
+        for topic in obsolete_topics(self.config):
+            await self._publish(topic, "", retain=True)
         for topic, payload in discovery_messages(self.config, self.firmware):
             await self._publish(topic, json.dumps(payload), retain=True)
 

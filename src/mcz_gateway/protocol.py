@@ -79,7 +79,7 @@ INFO_FIELDS: tuple[Field, ...] = (
     Field(26, "target_temperature", "temperature"),
     Field(27, "boiler_target_temperature", "temperature", optional=True),
     Field(28, "motherboard_temperature", "temperature"),
-    Field(29, "power_level", "power_level"),  # 11..15 on the wire = power 1..5
+    Field(29, "power_level", "power_level"),  # read as 11..15 for power 1..5
     Field(30, "firmware_version", "firmware"),
     Field(31, "database_id"),
     Field(32, "clock_hours"),
@@ -358,9 +358,10 @@ def encode_command(name: str, payload: str) -> str:
         _check_range(name, command, degrees)
         value = int(degrees * 2)
     elif command.kind == "power_level":
-        level = _parse_int(name, payload)
-        _check_range(name, command, level)
-        value = level + 10
+        # Written 1..5 although the info frame reports it as 11..15
+        # (checked on a real stove: writing 3 made field 29 read 0x0d).
+        value = _parse_int(name, payload)
+        _check_range(name, command, value)
     else:
         number = float(payload)
         if number != int(number):
