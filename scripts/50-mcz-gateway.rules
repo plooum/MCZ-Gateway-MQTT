@@ -1,0 +1,11 @@
+// MCZ-Gateway-MQTT: let the gateway service reconnect or release the stove's Wi-Fi.
+// network-control: activate / disconnect connections and devices;
+// enable-disable-wifi: switch the Wi-Fi radio off and on (last repair step).
+// Installed in /etc/polkit-1/rules.d/ by install.sh, removed by uninstall.sh.
+polkit.addRule(function (action, subject) {
+    if (subject.user == "mcz-gateway" &&
+        (action.id == "org.freedesktop.NetworkManager.network-control" ||
+         action.id == "org.freedesktop.NetworkManager.enable-disable-wifi")) {
+        return polkit.Result.YES;
+    }
+});

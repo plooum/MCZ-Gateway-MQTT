@@ -31,7 +31,9 @@ One device with:
 - **power level** (1 to 5);
 - **settings**: eco restart hysteresis (°C below the setpoint that relights the stove after an eco stop) and eco stop delay;
 - **sensors**: ambient, fume and motherboard temperatures, state, error,
-  fans, operating hours, hours to service, ignitions.
+  fans, operating hours, hours to service, ignitions;
+- the **Wi-Fi link** to the stove: connected or not, signal, link state, and
+  controls to release it or let the gateway repair it (see [Wi-Fi link](#wi-fi-link)).
 
 The gateway only sends commands known to be safe. Diagnostics commands (which
 drive the auger, igniter or fans directly) are never sent.
@@ -144,6 +146,7 @@ With the default `base_topic = "mcz_gateway"`:
 | `mcz_gateway/status` | `online` / `offline` (gateway, retained, last will) |
 | `mcz_gateway/stove` | `online` / `offline` (websocket link to the stove, retained) |
 | `mcz_gateway/state` | JSON with every decoded value (retained) |
+| `mcz_gateway/wifi` | JSON with the Wi-Fi link state (retained) |
 | `mcz_gateway/raw/<type>` | raw frames from the stove, for research (`publish_raw`) |
 | `mcz_gateway/set/<command>` | commands, see below |
 
@@ -159,10 +162,44 @@ With the default `base_topic = "mcz_gateway"`:
 | `eco_stop_delay` | 1 to 30 (minutes) |
 | `front_fan`, `ducted_fan_1`, `ducted_fan_2` | 0 to 6 |
 
-Commands are ignored while the stove is not connected.
+| `wifi_link` | `ON` (keep connected) / `OFF` (release the stove's Wi-Fi) |
+| `wifi_auto_reconnect` | `ON` / `OFF` |
+| `wifi_reconnect` | `PRESS` |
+
+Stove commands are ignored while the stove is not connected; Wi-Fi commands are not.
 
 `eco_stop_hysteresis` and `eco_stop_delay` are stored in the stove's memory:
 change them by hand now and then, not from an automation that writes them over and over.
+
+## Wi-Fi link
+
+The gateway checks the Wi-Fi link to the stove every 15 seconds and publishes it on
+`mcz_gateway/wifi`. These entities stay available while the stove is not, so a
+lost link shows up in Home Assistant:
+
+| Entity | Content |
+| :--- | :--- |
+| **Stove Wi-Fi** | connected or not to the stove's access point (attributes: interface, connection, last repair...) |
+| **Wi-Fi signal** | signal level in dBm |
+| **Stove link** | `ok`, `released`, `wifi_down` (not associated: stove switched off at the mains or out of range), `stove_unreachable` (associated, the stove does not answer), `websocket_down` (the stove answers, its websocket does not) |
+| **Wi-Fi repairs** | how many times the gateway repaired the link |
+| **Stove Wi-Fi link** (switch) | off releases the stove's Wi-Fi: the gateway disconnects and stops talking to the stove until it is switched on again |
+| **Wi-Fi auto-reconnect** (switch) | on: the gateway repairs a lost link by itself; off: neither the gateway nor NetworkManager reconnect it |
+| **Reconnect Wi-Fi** (button) | connects now, even when released or with auto-reconnect off |
+
+When auto-reconnect is on and the link has been down for 60 seconds, the gateway
+activates the connection again; if that does not help, it disconnects the interface
+first, then switches the Wi-Fi radio off and on. The delay between attempts grows
+up to 5 minutes, in case the stove is simply switched off. It never reboots the machine.
+
+Both choices are kept in the broker and applied again after a restart; nothing is
+written in the NetworkManager connection itself. Settings: `[wifi]` in
+[config.example.toml](config.example.toml).
+
+The switches and the button need NetworkManager and the polkit rule that
+`install.sh` installs ([scripts/50-mcz-gateway.rules](scripts/50-mcz-gateway.rules):
+the service user may activate and disconnect network connections and switch the
+Wi-Fi radio). In Docker mode, the gateway only monitors the link.
 
 ## Exploring the stove
 
@@ -179,6 +216,8 @@ These tools only read. Details in [docs/protocol.md](docs/protocol.md).
 - `journalctl -u mcz-gateway -f`: gateway logs.
 - `ping 192.168.120.1`: is the stove reachable? If not, `sudo scripts/setup-stove-wifi.sh`.
 - `ip route`: the `default` route must use Ethernet (`eth0`), not the stove's Wi-Fi.
+- `Wi-Fi ...: monitoring only` in the logs: the polkit rule is missing (run `sudo ./install.sh` again)
+  or no NetworkManager connection to an `MCZ-...` network was found (set `[wifi] connection`).
 - Only one client at a time may be supported by some stoves: close the MCZ app if
   the gateway keeps reconnecting.
 

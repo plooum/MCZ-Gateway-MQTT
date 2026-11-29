@@ -6,7 +6,8 @@ set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "Run as root: sudo ./uninstall.sh [--purge]" >&2; exit 1; }
 
 systemctl disable --now mcz-gateway 2>/dev/null || true
-rm -f /etc/systemd/system/mcz-gateway.service /usr/local/bin/mcz-gateway
+rm -f /etc/systemd/system/mcz-gateway.service /usr/local/bin/mcz-gateway \
+    /etc/polkit-1/rules.d/50-mcz-gateway.rules
 systemctl daemon-reload
 rm -rf /opt/mcz-gateway
 echo "Gateway removed."

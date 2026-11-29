@@ -21,6 +21,9 @@ from .protocol import (
     split_message,
 )
 from .stove import StoveClient
+from .wifi import WifiSupervisor
+
+WIFI_COMMANDS = ("wifi_link", "wifi_auto_reconnect", "wifi_reconnect")
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +41,7 @@ class Gateway:
         self.config = config
         self.base = config.mqtt.base_topic
         self.state_topic = f"{self.base}/state"
+        self.wifi_topic = f"{self.base}/wifi"
         self.client: aiomqtt.Client | None = None
         self.state: dict[str, Any] = {}
         # Last extra-parameters frame, merged into every published state.
@@ -55,13 +59,24 @@ class Gateway:
             on_message=self._on_stove_message,
             on_status=self._on_stove_status,
         )
+        self.wifi = WifiSupervisor(
+            config.wifi,
+            config.stove.host,
+            config.stove.port,
+            stove_connected=lambda: self.stove.connected,
+            on_change=self._on_wifi_change,
+            on_release=lambda released: self.stove.set_enabled(not released),
+            on_link_up=self.stove.retry_now,
+        )
 
     async def run(self) -> None:
-        stove_task = asyncio.create_task(self.stove.run())
+        await self.wifi.setup()
+        tasks = [asyncio.create_task(self.stove.run()), asyncio.create_task(self.wifi.run())]
         try:
             await self._mqtt_loop()
         finally:
-            stove_task.cancel()
+            for task in tasks:
+                task.cancel()
 
     # ------------------------------------------------------------- MQTT side
 
@@ -89,10 +104,15 @@ class Gateway:
                     if not self._recovered.is_set():
                         await client.subscribe(self.state_topic, qos=1)
                         asyncio.get_running_loop().call_later(RECOVERY_TIMEOUT, self._recovered.set)
+                    if self.wifi.available and not self.wifi.ready.is_set():
+                        await client.subscribe(self.wifi_topic, qos=1)
+                        asyncio.get_running_loop().call_later(RECOVERY_TIMEOUT, self._wifi_restore_timeout)
                     await self._publish_availability()
                     await self._publish_discovery()
                     if self.state:
                         await self._publish_state()
+                    if self.wifi.ready.is_set():
+                        await self._publish_wifi()
                     await client.subscribe(f"{self.base}/set/+", qos=1)
                     await client.subscribe(f"{mqtt.discovery_prefix}/status")
                     heartbeat = asyncio.create_task(self._availability_heartbeat())
@@ -150,9 +170,10 @@ class Gateway:
     async def _publish_discovery(self) -> None:
         if not self.config.mqtt.discovery:
             return
-        for topic in obsolete_topics(self.config):
+        wifi = self._wifi_features()
+        for topic in obsolete_topics(self.config, wifi):
             await self._publish(topic, "", retain=True)
-        for topic, payload in discovery_messages(self.config, self.firmware):
+        for topic, payload in discovery_messages(self.config, self.firmware, wifi):
             await self._publish(topic, json.dumps(payload), retain=True)
 
     async def _publish_state(self) -> None:
@@ -168,6 +189,9 @@ class Gateway:
         if topic == self.state_topic:
             await self._recover_state(payload)
             return
+        if topic == self.wifi_topic:
+            await self._recover_wifi(payload)
+            return
         if topic == f"{self.config.mqtt.discovery_prefix}/status":
             if payload == "online":
                 log.info("Home Assistant restarted: publishing discovery again")
@@ -175,6 +199,9 @@ class Gateway:
                 await self._publish_state()
             return
         name = topic.rsplit("/", 1)[-1]
+        if name in WIFI_COMMANDS:
+            await self.wifi.handle(name, payload)
+            return
         await self.handle_command(name, payload)
 
     async def handle_command(self, name: str, payload: str) -> None:
@@ -200,6 +227,41 @@ class Gateway:
             await self._publish_state()
         database = name in DATABASE_COMMANDS
         asyncio.get_running_loop().call_later(1.0, lambda: self.stove.request_poll(extra=database))
+
+    # ------------------------------------------------------------- Wi-Fi side
+
+    def _wifi_features(self) -> set[str]:
+        features = set()
+        if self.wifi.available:
+            features.add("monitor")
+        if self.wifi.can_control:
+            features.add("control")
+        return features
+
+    async def _on_wifi_change(self, state: dict[str, Any]) -> None:
+        await self._publish_wifi()
+
+    async def _publish_wifi(self) -> None:
+        await self._publish(self.wifi_topic, json.dumps(self.wifi.as_dict()), retain=True)
+
+    async def _recover_wifi(self, payload: str) -> None:
+        """Release and auto-reconnect choices of the previous run, once."""
+        try:
+            data = json.loads(payload)
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        self.wifi.restore(data.get("released"), data.get("auto_reconnect"))
+        if self.client is not None:
+            try:
+                await self.client.unsubscribe(self.wifi_topic)
+            except aiomqtt.MqttError:
+                pass
+
+    def _wifi_restore_timeout(self) -> None:
+        if not self.wifi.ready.is_set():
+            self.wifi.restore(None, None)
 
     # ------------------------------------------------------------ stove side
 

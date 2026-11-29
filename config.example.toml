@@ -30,3 +30,18 @@ discovery_prefix = "homeassistant"
 id = "mcz_stove"
 name = "Pellet stove"
 model = "MCZ Maestro"
+
+[wifi]
+# Watch the Wi-Fi link to the stove and repair it (systemd mode: needs the polkit
+# rule installed by install.sh; Docker mode: monitoring only).
+# Wi-Fi interface; empty: the first one.
+interface = ""
+# NetworkManager connection to the stove; empty: the one whose SSID starts with "MCZ".
+connection = ""
+# Reconnect by itself when the link is lost. Home Assistant can change it
+# (switch "Wi-Fi auto-reconnect"); this is only the value used before that.
+auto_reconnect = true
+# Seconds between two checks.
+check_interval = 15
+# Seconds the link must stay down before the gateway repairs it.
+reconnect_after = 60

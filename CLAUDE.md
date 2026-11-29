@@ -11,6 +11,7 @@ Home Assistant. Python ≥ 3.11, asyncio, `websockets` + `aiomqtt`.
 - [src/mcz_gateway/protocol.py](src/mcz_gateway/protocol.py) : décodage des trames et encodage des commandes (pur, testé).
 - [src/mcz_gateway/stove.py](src/mcz_gateway/stove.py) : connexion websocket, sondage, file de commandes, reconnexion.
 - [src/mcz_gateway/gateway.py](src/mcz_gateway/gateway.py) : pont MQTT.
+- [src/mcz_gateway/wifi.py](src/mcz_gateway/wifi.py) : surveillance et réparation du lien Wi-Fi avec le poêle (lecture dans `/proc` et `/sys`, contrôle par `nmcli` grâce à la règle polkit [scripts/50-mcz-gateway.rules](scripts/50-mcz-gateway.rules) ; jamais de modification du profil NetworkManager, jamais de redémarrage de la machine).
 - [src/mcz_gateway/discovery.py](src/mcz_gateway/discovery.py) : entités Home Assistant.
 - [src/mcz_gateway/__main__.py](src/mcz_gateway/__main__.py) : commandes `run` et `probe` (lecture seule).
 - [install.sh](install.sh), [uninstall.sh](uninstall.sh), [scripts/](scripts/) : installation clé en main (venv dans `/opt/mcz-gateway`, configuration `/etc/mcz-gateway/config.toml`, service systemd).
