@@ -201,7 +201,7 @@ Cette passerelle existe grâce à la rétro-ingénierie partagée par deux proje
   (GPL-3.0) : la trame des paramètres supplémentaires et l'écriture dans la base du
   poêle, utilisées ici pour l'hystérésis de redémarrage éco et le délai d'arrêt éco.
 
-Développé avec l'assistance d'une IA.
+Assisté par IA.
 
 ## Avertissement
 
