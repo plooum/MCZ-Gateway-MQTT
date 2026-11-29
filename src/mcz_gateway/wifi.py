@@ -147,7 +147,7 @@ class WifiSupervisor:
         self.connected = False
         self.quality: int | None = None
         self.signal: int | None = None
-        self.link_state = WIFI_DOWN
+        self.link_state: str | None = None  # unknown until the first check
         self.reconnections = 0
         self.last_reconnect: str | None = None
 
@@ -265,7 +265,7 @@ class WifiSupervisor:
             state = STOVE_UNREACHABLE
         else:
             state = WEBSOCKET_DOWN
-        if state != self.link_state:
+        if state != self.link_state and self.link_state is not None:
             log.info("Stove link: %s -> %s", self.link_state, state)
             if state == WEBSOCKET_DOWN and self.link_state in (WIFI_DOWN, STOVE_UNREACHABLE) and self.on_link_up:
                 self.on_link_up()  # the stove answers again: reconnect its websocket now
@@ -340,9 +340,10 @@ class WifiSupervisor:
         self.released = False
         self._attempts = 0
         self._next_attempt = 0.0
+        await self._connection_up()
+        # Only now: the websocket would time out while the interface waits for its address.
         if self.on_release and was_released:
             self.on_release(False)
-        await self._connection_up()
 
     async def _release(self) -> None:
         log.info("Releasing the stove's Wi-Fi (%s)", self.connection)
