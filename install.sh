@@ -90,6 +90,26 @@ if [[ $SKIP_WIFI -eq 0 && $ASSUME_YES -eq 0 ]] && command -v nmcli >/dev/null; t
     fi
 fi
 
+# ------------------------------------------------- Wi-Fi supervision rights
+# The gateway reconnects or releases the stove's Wi-Fi through NetworkManager.
+if command -v nmcli >/dev/null; then
+    if [[ -d /etc/polkit-1 ]] || command -v pkcheck >/dev/null; then
+        info "Allowing $SERVICE_USER to reconnect the stove's Wi-Fi (polkit)"
+        install -d -m 755 /etc/polkit-1/rules.d
+        install -m 644 "$SRC_DIR/scripts/50-mcz-gateway.rules" /etc/polkit-1/rules.d/50-mcz-gateway.rules
+    else
+        warn "polkit not found: the gateway will watch the Wi-Fi link but not repair it"
+    fi
+    # Wi-Fi power saving drops links on Raspberry Pi: disable it on the stove connection.
+    while IFS=: read -r name kind; do
+        [[ "$kind" == 802-11-wireless ]] || continue
+        name="${name//\\:/:}"
+        if [[ "$(nmcli -g 802-11-wireless.ssid connection show "$name" 2>/dev/null)" == MCZ* ]]; then
+            nmcli connection modify "$name" 802-11-wireless.powersave 2 || true
+        fi
+    done < <(nmcli -t -f NAME,TYPE connection show)
+fi
+
 # ------------------------------------------------------------- configuration
 mkdir -p "$CONF_DIR"
 if [[ -f "$CONF" ]]; then

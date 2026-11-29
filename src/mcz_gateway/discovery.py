@@ -16,13 +16,35 @@ def _value(key: str) -> str:
 # Home Assistant removes them. (component, object_id)
 OBSOLETE = [("sensor", "power_level")]
 
+# Wi-Fi link entities, by the feature they need (see Gateway._wifi_features).
+WIFI_ENTITIES = {
+    "monitor": [
+        ("binary_sensor", "wifi_connected"),
+        ("sensor", "wifi_signal"),
+        ("sensor", "link_state"),
+        ("sensor", "wifi_reconnections"),
+    ],
+    "control": [
+        ("switch", "wifi_link"),
+        ("switch", "wifi_auto_reconnect"),
+        ("button", "wifi_reconnect"),
+    ],
+}
 
-def obsolete_topics(config: Config) -> list[str]:
+
+def obsolete_topics(config: Config, wifi: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """Discovery topics to empty: entities of older versions, Wi-Fi entities not offered."""
     prefix = config.mqtt.discovery_prefix
-    return [f"{prefix}/{component}/{config.device.id}/{object_id}/config" for component, object_id in OBSOLETE]
+    entities = list(OBSOLETE)
+    for feature, items in WIFI_ENTITIES.items():
+        if feature not in wifi:
+            entities += items
+    return [f"{prefix}/{component}/{config.device.id}/{object_id}/config" for component, object_id in entities]
 
 
-def discovery_messages(config: Config, firmware: str | None = None) -> list[tuple[str, dict[str, Any]]]:
+def discovery_messages(
+    config: Config, firmware: str | None = None, wifi: set[str] | frozenset[str] = frozenset()
+) -> list[tuple[str, dict[str, Any]]]:
     """(topic, payload) for every entity of the stove."""
     base = config.mqtt.base_topic
     dev_id = config.device.id
@@ -159,4 +181,102 @@ def discovery_messages(config: Config, firmware: str | None = None) -> list[tupl
         state_class="total_increasing",
         entity_category="diagnostic",
     )
+
+    # Wi-Fi link: available whenever the gateway runs, above all while the stove is not.
+    wifi_topic = f"{base}/wifi"
+    gateway_only = {"availability": [{"topic": f"{base}/status"}], "availability_mode": "all"}
+    if "monitor" in wifi:
+        add(
+            "binary_sensor",
+            "wifi_connected",
+            {
+                **gateway_only,
+                "name": "Stove Wi-Fi",
+                "device_class": "connectivity",
+                "entity_category": "diagnostic",
+                "state_topic": wifi_topic,
+                "value_template": "{{ 'ON' if value_json.connected else 'OFF' }}",
+                "json_attributes_topic": wifi_topic,
+            },
+        )
+        add(
+            "sensor",
+            "wifi_signal",
+            {
+                **gateway_only,
+                "name": "Wi-Fi signal",
+                "device_class": "signal_strength",
+                "unit_of_measurement": "dBm",
+                "state_class": "measurement",
+                "entity_category": "diagnostic",
+                "state_topic": wifi_topic,
+                "value_template": _value("signal"),  # null renders "None": unknown
+            },
+        )
+        add(
+            "sensor",
+            "link_state",
+            {
+                **gateway_only,
+                "name": "Stove link",
+                "icon": "mdi:lan-connect",
+                "device_class": "enum",
+                "options": ["ok", "released", "wifi_down", "stove_unreachable", "websocket_down"],
+                "entity_category": "diagnostic",
+                "state_topic": wifi_topic,
+                "value_template": _value("link_state"),
+            },
+        )
+        add(
+            "sensor",
+            "wifi_reconnections",
+            {
+                **gateway_only,
+                "name": "Wi-Fi repairs",
+                "icon": "mdi:wifi-refresh",
+                "state_class": "total_increasing",
+                "entity_category": "diagnostic",
+                "state_topic": wifi_topic,
+                "value_template": _value("reconnections"),
+            },
+        )
+    if "control" in wifi:
+        add(
+            "switch",
+            "wifi_link",
+            {
+                **gateway_only,
+                "name": "Stove Wi-Fi link",
+                "icon": "mdi:wifi",
+                "entity_category": "config",
+                "state_topic": wifi_topic,
+                "value_template": "{{ 'OFF' if value_json.released else 'ON' }}",
+                "command_topic": f"{base}/set/wifi_link",
+            },
+        )
+        add(
+            "switch",
+            "wifi_auto_reconnect",
+            {
+                **gateway_only,
+                "name": "Wi-Fi auto-reconnect",
+                "icon": "mdi:wifi-sync",
+                "entity_category": "config",
+                "state_topic": wifi_topic,
+                "value_template": "{{ 'ON' if value_json.auto_reconnect else 'OFF' }}",
+                "command_topic": f"{base}/set/wifi_auto_reconnect",
+            },
+        )
+        add(
+            "button",
+            "wifi_reconnect",
+            {
+                **gateway_only,
+                "name": "Reconnect Wi-Fi",
+                "icon": "mdi:wifi-refresh",
+                "entity_category": "config",
+                "command_topic": f"{base}/set/wifi_reconnect",
+                "payload_press": "PRESS",
+            },
+        )
     return messages

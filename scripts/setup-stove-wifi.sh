@@ -45,9 +45,10 @@ if ! nmcli -t -f NAME connection show | grep -qxF "$SSID"; then
         wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$key" >/dev/null
     unset key
 fi
-# Never route the Internet through the stove, reconnect at boot, keep trying.
+# Never route the Internet through the stove, reconnect at boot, keep trying,
+# no Wi-Fi power saving (a known cause of dropped links on Raspberry Pi).
 nmcli connection modify "$SSID" ipv4.never-default yes ipv6.method disabled \
-    connection.autoconnect yes connection.autoconnect-retries 0
+    connection.autoconnect yes connection.autoconnect-retries 0 802-11-wireless.powersave 2
 
 # The stove's DHCP server is sometimes slow on the first try.
 for attempt in 1 2 3; do

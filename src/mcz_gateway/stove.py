@@ -44,6 +44,25 @@ class StoveClient:
         self._poll_now = asyncio.Event()
         self._last_info = 0.0
         self._next_extra = 0.0
+        self._enabled = asyncio.Event()
+        self._enabled.set()
+        self._disabled = asyncio.Event()
+        self._retry = asyncio.Event()
+
+    def retry_now(self) -> None:
+        """Skip the wait before the next reconnection (the Wi-Fi just came back)."""
+        self._retry.set()
+
+    def set_enabled(self, enabled: bool) -> None:
+        """Stop talking to the stove (Wi-Fi released on purpose), or start again."""
+        if enabled:
+            self._disabled.clear()
+            self._enabled.set()
+            self._retry.set()
+        else:
+            self._enabled.clear()
+            self._disabled.set()
+            self._retry.set()
 
     async def send(self, message: str) -> None:
         """Queue a message; it is sent as soon as the stove is connected."""
@@ -58,6 +77,10 @@ class StoveClient:
     async def run(self) -> None:
         delay = 2.0
         while True:
+            if not self._enabled.is_set():
+                log.info("Stove link paused")
+                await self._enabled.wait()
+                delay = 2.0
             started = time.monotonic()
             try:
                 await self._session()
@@ -68,8 +91,14 @@ class StoveClient:
             if self.connected and time.monotonic() - started > 60:
                 delay = 2.0  # the link worked for a while: retry quickly
             await self._set_status(False)
+            if not self._enabled.is_set():
+                continue
             log.info("Reconnecting to the stove in %.0f s", delay)
-            await asyncio.sleep(delay)
+            self._retry.clear()
+            try:
+                await asyncio.wait_for(self._retry.wait(), delay)
+            except asyncio.TimeoutError:
+                pass
             delay = min(delay * 2, 60.0)
 
     async def _session(self) -> None:
@@ -91,6 +120,7 @@ class StoveClient:
                 asyncio.create_task(self._writer(ws)),
                 asyncio.create_task(self._poller()),
                 asyncio.create_task(self._watchdog()),
+                asyncio.create_task(self._until_disabled()),
             ]
             try:
                 done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
@@ -140,6 +170,10 @@ class StoveClient:
             await asyncio.sleep(5)
             if time.monotonic() - self._last_info > limit:
                 raise TimeoutError(f"no info frame for {limit:.0f} s")
+
+    async def _until_disabled(self) -> None:
+        await self._disabled.wait()
+        raise ConnectionError("link paused")
 
     async def _set_status(self, connected: bool) -> None:
         if connected == self.connected:

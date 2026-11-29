@@ -33,7 +33,9 @@ Un appareil avec :
 - des **réglages** : hystérésis de redémarrage éco (°C sous la consigne qui rallument le poêle après un arrêt éco) et délai d'arrêt éco ;
 - des **capteurs** : températures ambiante, des fumées et de la carte mère, état,
   erreur, ventilateurs, heures de fonctionnement, heures avant
-  entretien, nombre d'allumages.
+  entretien, nombre d'allumages ;
+- le **lien Wi-Fi** avec le poêle : connecté ou non, signal, état du lien, et des
+  commandes pour le libérer ou laisser la passerelle le réparer (voir [Lien Wi-Fi](#lien-wi-fi)).
 
 La passerelle n'envoie que des commandes connues pour être sûres. Les commandes de
 diagnostic (qui pilotent directement la vis, l'allumeur ou les ventilateurs) ne
@@ -151,6 +153,7 @@ Avec `base_topic = "mcz_gateway"` (valeur par défaut) :
 | :--- | :--- |
 | `mcz_gateway/status` | `online` / `offline` (passerelle, retenu, dernière volonté) |
 | `mcz_gateway/stove` | `online` / `offline` (lien websocket avec le poêle, retenu) |
+| `mcz_gateway/wifi` | JSON avec l'état du lien Wi-Fi (retenu) |
 | `mcz_gateway/state` | JSON avec toutes les valeurs décodées (retenu) |
 | `mcz_gateway/raw/<type>` | trames brutes du poêle, pour la recherche (`publish_raw`) |
 | `mcz_gateway/set/<commande>` | commandes, voir ci-dessous |
@@ -167,10 +170,44 @@ Avec `base_topic = "mcz_gateway"` (valeur par défaut) :
 | `eco_stop_delay` | 1 à 30 (minutes) |
 | `front_fan`, `ducted_fan_1`, `ducted_fan_2` | 0 à 6 |
 
-Les commandes sont ignorées tant que le poêle n'est pas connecté.
+| `wifi_link` | `ON` (rester connecté) / `OFF` (libérer le Wi-Fi du poêle) |
+| `wifi_auto_reconnect` | `ON` / `OFF` |
+| `wifi_reconnect` | `PRESS` |
+
+Les commandes du poêle sont ignorées tant que le poêle n'est pas connecté ; pas celles du Wi-Fi.
 
 `eco_stop_hysteresis` et `eco_stop_delay` sont enregistrés dans la mémoire du poêle :
 change-les à la main de temps en temps, pas depuis une automatisation qui les écrirait en boucle.
+
+## Lien Wi-Fi
+
+La passerelle vérifie le lien Wi-Fi avec le poêle toutes les 15 secondes et le publie
+sur `mcz_gateway/wifi`. Ces entités restent disponibles quand le poêle ne l'est plus :
+un lien perdu se voit dans Home Assistant.
+
+| Entité | Contenu |
+| :--- | :--- |
+| **Stove Wi-Fi** | connecté ou non au point d'accès du poêle (attributs : interface, connexion, dernière réparation…) |
+| **Wi-Fi signal** | niveau du signal en dBm |
+| **Stove link** | `ok`, `released` (libéré), `wifi_down` (pas associé : poêle coupé au secteur ou hors de portée), `stove_unreachable` (associé, le poêle ne répond pas), `websocket_down` (le poêle répond, pas son websocket) |
+| **Wi-Fi repairs** | nombre de réparations du lien par la passerelle |
+| **Stove Wi-Fi link** (interrupteur) | éteint, il libère le Wi-Fi du poêle : la passerelle se déconnecte et ne parle plus au poêle jusqu'à ce qu'on le rallume |
+| **Wi-Fi auto-reconnect** (interrupteur) | allumé : la passerelle répare seule un lien perdu ; éteint : ni la passerelle ni NetworkManager ne le reconnectent |
+| **Reconnect Wi-Fi** (bouton) | se connecte tout de suite, même libéré ou sans reconnexion automatique |
+
+Quand la reconnexion automatique est active et que le lien est coupé depuis 60 secondes,
+la passerelle réactive la connexion ; si ça ne suffit pas, elle déconnecte d'abord
+l'interface, puis éteint et rallume la radio Wi-Fi. L'attente entre deux essais grandit
+jusqu'à 5 minutes, au cas où le poêle serait simplement éteint. Elle ne redémarre jamais la machine.
+
+Les deux choix sont gardés dans le broker et réappliqués après un redémarrage ; rien
+n'est écrit dans la connexion NetworkManager elle-même. Réglages : `[wifi]` dans
+[config.example.toml](config.example.toml).
+
+Les interrupteurs et le bouton demandent NetworkManager et la règle polkit installée
+par `install.sh` ([scripts/50-mcz-gateway.rules](scripts/50-mcz-gateway.rules) :
+l'utilisateur du service peut activer et déconnecter les connexions réseau et
+allumer ou éteindre la radio Wi-Fi). En mode Docker, la passerelle surveille seulement le lien.
 
 ## Explorer le poêle
 
@@ -187,6 +224,8 @@ Ces outils ne font que lire. Détails dans [docs/protocol.md](docs/protocol.md).
 - `journalctl -u mcz-gateway -f` : journal de la passerelle.
 - `ping 192.168.120.1` : le poêle répond-il ? Sinon, `sudo scripts/setup-stove-wifi.sh`.
 - `ip route` : la route `default` doit passer par l'Ethernet (`eth0`), pas par le Wi-Fi du poêle.
+- `Wi-Fi ...: monitoring only` dans les journaux : la règle polkit manque (relance `sudo ./install.sh`)
+  ou aucune connexion NetworkManager vers un réseau `MCZ-...` n'a été trouvée (renseigne `[wifi] connection`).
 - Certains poêles n'acceptent peut-être qu'un client à la fois : ferme l'appli MCZ
   si la passerelle se reconnecte sans arrêt.
 

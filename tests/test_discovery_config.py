@@ -25,7 +25,7 @@ def test_discovery_topics_and_ids():
 def test_obsolete_topics():
     from mcz_gateway.discovery import obsolete_topics
 
-    assert obsolete_topics(config_mod.Config()) == ["homeassistant/sensor/mcz_stove/power_level/config"]
+    assert obsolete_topics(config_mod.Config(), {"monitor", "control"}) == ["homeassistant/sensor/mcz_stove/power_level/config"]
 
 
 def test_load_config(tmp_path):
